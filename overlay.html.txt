@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<style>
+  body { margin: 0; font-family: 'Segoe UI', sans-serif; color: white; background: transparent; }
+  .card {
+    width: 380px; padding: 16px; border-radius: 20px;
+    background: rgba(28, 22, 32, 0.88); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 165, 0, 0.3); box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+  }
+  .header { font-size: 12px; color: #f6ad55; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; }
+  .speed { font-size: 38px; font-weight: 800; margin: 2px 0 10px 0; }
+  .speed span { font-size: 18px; font-weight: 600; color: #cbd5e0; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pill { background: rgba(255,255,255,0.08); padding: 5px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; }
+  .pill small { color: #a0aec0; font-weight: normal; }
+  .location { font-size: 13px; color: #e2e8f0; margin-bottom: 14px; }
+  .route-box { display: flex; gap: 14px; align-items: center; }
+  canvas#mapCanvas { width: 85px; height: 85px; }
+  .progress-area { flex: 1; }
+  .bar-bg { width: 100%; height: 8px; background: rgba(255,255,255,0.15); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f6ad55, #ed64a6); transition: width 0.5s; }
+  .dist-text { font-size: 14px; font-weight: bold; margin: 6px 0; }
+  canvas#eleCanvas { width: 100%; height: 45px; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="header" id="tourTitle">LIVE RIDEOUT</div>
+  <div class="speed"><span id="speedVal" style="font-size:38px;color:white;">0,0</span> <span>km/h</span></div>
+  
+  <div class="pills">
+    <div class="pill">📏 <span id="todayDist">0,0</span> km <small>HEUTE</small></div>
+    <div class="pill">⛰️ <span id="eleVal">0</span> m <small>HÖHE</small></div>
+  </div>
+  
+  <div class="location">📍 <span id="locVal">Warte auf GPS...</span> · 🌡️ <span id="tempVal">--</span> °C</div>
+  
+  <div class="route-box">
+    <canvas id="mapCanvas" width="170" height="170"></canvas>
+    <div class="progress-area">
+      <div class="bar-bg"><div class="bar-fill" id="progressBar"></div></div>
+      <div class="dist-text"><span id="doneKm">0,0</span> / <span id="totalKm">0,0</span> km</div>
+      <canvas id="eleCanvas" width="400" height="90"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 1. HIER DEINEN REALTIME IRL PULL KEY EINTRAGEN:
+  const RTIRL_PULL_KEY = "t2uff22454jric3o"; 
+  // 2. LINK ZU DEINER GPX-DATEI (muss im gleichen Ordner liegen oder per URL übergeben werden):
+  const urlParams = new URLSearchParams(window.location.search);
+  const GPX_URL = urlParams.get('gpx') || "route.gpx";
+
+  let routePoints = [];
+  let totalDistance = 0;
+
+  // Distanzberechnung (Haversine)
+  function getDist(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  // GPX laden und verarbeiten
+  async function loadGPX() {
+    try {
+      const res = await fetch(GPX_URL);
+      const text = await res.text();
+      const xml = new DOMParser().parseFromString(text, "text/xml");
+      const trkpts = xml.querySelectorAll("trkpt");
+      let cumDist = 0;
+
+      trkpts.forEach((pt, i) => {
+        const lat = parseFloat(pt.getAttribute("lat"));
+        const lon = parseFloat(pt.getAttribute("lon"));
+        const ele = parseFloat(pt.querySelector("ele")?.textContent || 0);
+        if (i > 0) cumDist += getDist(routePoints[i-1].lat, routePoints[i-1].lon, lat, lon);
+        routePoints.push({ lat, lon, ele, dist: cumDist });
+      });
+
+      totalDistance = cumDist;
+      document.getElementById("totalKm").innerText = totalDistance.toFixed(1).replace('.', ',');
+      drawCharts(0);
+    } catch (e) { console.error("GPX Fehler:", e); }
+  }
+
+  // Karte & Höhenprofil zeichnen
+  function drawCharts(currentIndex) {
+    if (!routePoints.length) return;
+    
+    // Mini-Route zeichnen
+    const mCtx = document.getElementById("mapCanvas").getContext("2d");
+    mCtx.clearRect(0, 0, 170, 170);
+    const lats = routePoints.map(p => p.lat), lons = routePoints.map(p => p.lon);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const minLon = Math.min(...lons), maxLon = Math.max(...lons);
+    const scale = 140 / Math.max(maxLat - minLat, maxLon - minLon || 0.001);
+
+    const toX = lon => 15 + (lon - minLon) * scale;
+    const toY = lat => 155 - (lat - minLat) * scale;
+
+    mCtx.lineWidth = 6; mCtx.lineCap = "round";
+    // Graue Gesamtstrecke
+    mCtx.strokeStyle = "rgba(255,255,255,0.25)";
+    mCtx.beginPath();
+    routePoints.forEach((p, i) => i === 0 ? mCtx.moveTo(toX(p.lon), toY(p.lat)) : mCtx.lineTo(toX(p.lon), toY(p.lat)));
+    mCtx.stroke();
+
+    // Orange geschaffte Strecke
+    mCtx.strokeStyle = "#f6ad55";
+    mCtx.beginPath();
+    for (let i = 0; i <= currentIndex; i++) {
+      const p = routePoints[i];
+      i === 0 ? mCtx.moveTo(toX(p.lon), toY(p.lat)) : mCtx.lineTo(toX(p.lon), toY(p.lat));
+    }
+    mCtx.stroke();
+
+    // Höhenprofil zeichnen
+    const eCtx = document.getElementById("eleCanvas").getContext("2d");
+    eCtx.clearRect(0, 0, 400, 90);
+    const eles = routePoints.map(p => p.ele);
+    const minEle = Math.min(...eles), maxEle = Math.max(...eles);
+    const eleRange = (maxEle - minEle) || 10;
+
+    eCtx.fillStyle = "rgba(255,255,255,0.15)";
+    eCtx.beginPath(); eCtx.moveTo(0, 90);
+    routePoints.forEach(p => {
+      const x = (p.dist / totalDistance) * 400;
+      const y = 80 - ((p.ele - minEle) / eleRange) * 65;
+      eCtx.lineTo(x, y);
+    });
+    eCtx.lineTo(400, 90); eCtx.fill();
+
+    // Oranges Höhenprofil bis aktueller Punkt
+    const progX = (routePoints[currentIndex].dist / totalDistance) * 400;
+    eCtx.save();
+    eCtx.beginPath(); eCtx.rect(0, 0, progX, 90); eCtx.clip();
+    eCtx.fillStyle = "rgba(246, 173, 85, 0.6)";
+    eCtx.beginPath(); eCtx.moveTo(0, 90);
+    routePoints.forEach(p => {
+      const x = (p.dist / totalDistance) * 400;
+      const y = 80 - ((p.ele - minEle) / eleRange) * 65;
+      eCtx.lineTo(x, y);
+    });
+    eCtx.lineTo(400, 90); eCtx.fill();
+    eCtx.restore();
+  }
+
+  // Realtime IRL Daten abrufen
+  async function updateRTIRL() {
+    try {
+      const res = await fetch(`https://rtirl.com{RTIRL_PULL_KEY}`);
+      const data = await res.json();
+      
+      if (data.speed !== undefined) document.getElementById("speedVal").innerText = (data.speed * 3.6).toFixed(1).replace('.', ',');
+      if (data.distance !== undefined) document.getElementById("todayDist").innerText = (data.distance / 1000).toFixed(1).replace('.', ',');
+      if (data.altitude !== undefined) document.getElementById("eleVal").innerText = Math.round(data.altitude);
+      if (data.location?.city) document.getElementById("locVal").innerText = data.location.city;
+      if (data.weather?.temperature !== undefined) document.getElementById("tempVal").innerText = Math.round(data.weather.temperature);
+
+      // Nächsten Punkt auf der GPX-Route finden
+      if (data.location && routePoints.length > 0) {
+        let closestIdx = 0, minD = Infinity;
+        routePoints.forEach((p, idx) => {
+          const d = getDist(data.location.latitude, data.location.longitude, p.lat, p.lon);
+          if (d < minD) { minD = d; closestIdx = idx; }
+        });
+
+        const done = routePoints[closestIdx].dist;
+        const pct = Math.min(100, (done / totalDistance) * 100);
+        document.getElementById("doneKm").innerText = done.toFixed(1).replace('.', ',');
+        document.getElementById("progressBar").style.width = pct + "%";
+        drawCharts(closestIdx);
+      }
+    } catch (e) {}
+  }
+
+  loadGPX();
+  setInterval(updateRTIRL, 3000);
+</script>
+</body>
+</html>
