@@ -2,7 +2,6 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<script src="https://jsdelivr.net"></script>
 <style>
   body { margin: 0; font-family: 'Segoe UI', sans-serif; color: white; background: transparent; }
   .card {
@@ -37,7 +36,7 @@
     <div class="pill">⛰️ <span id="eleVal">0</span> m <small>HÖHE</small></div>
   </div>
   
-  <div class="location">📍 <span id="locVal">Verbinde mit RTIRL...</span> · 🌡️ <span id="tempVal">--</span> °C</div>
+  <div class="location">📍 <span id="locVal">Warte auf GPS...</span> · 🌡️ <span id="tempVal">--</span> °C</div>
   
   <div class="route-box">
     <canvas id="mapCanvas" width="170" height="170"></canvas>
@@ -52,17 +51,14 @@
 <script>
   // 1. HIER DEINEN REALTIME IRL PULL KEY EINTRAGEN:
   const RTIRL_PULL_KEY = "t2uff22454jric3o"; 
-  // 2. STANDARD GPX-DATEI:
+  // 2. LINK ZU DEINER GPX-DATEI (muss im gleichen Ordner liegen oder per URL übergeben werden):
   const urlParams = new URLSearchParams(window.location.search);
-  const GPX_URL = urlParams.get('gpx') || "Muenster_Gardasee.gpx";
+  const GPX_URL = urlParams.get('gpx') || "route.gpx";
 
   let routePoints = [];
   let totalDistance = 0;
-  let lastPos = null;
-  let sessionDistance = 0;
-  let lastCityCheck = 0;
 
-  // Distanzberechnung in Kilometern (Haversine)
+  // Distanzberechnung (Haversine)
   function getDist(lat1, lon1, lat2, lon2) {
     const R = 6371;
     const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -71,7 +67,7 @@
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
   }
 
-  // GPX laden
+  // GPX laden und verarbeiten
   async function loadGPX() {
     try {
       const res = await fetch(GPX_URL);
@@ -94,30 +90,11 @@
     } catch (e) { console.error("GPX Fehler:", e); }
   }
 
-  // Ortsnamen & Temperatur über kostenlose APIs abrufen
-  async function updateLocationAndWeather(lat, lon) {
-    const now = Date.now();
-    if (now - lastCityCheck < 30000) return; // Nur alle 30 Sek. aktualisieren
-    lastCityCheck = now;
-
-    try {
-      const geoRes = await fetch(`https://openstreetmap.org{lat}&lon=${lon}`);
-      const geo = await geoRes.json();
-      const city = geo.address?.city || geo.address?.town || geo.address?.village || "Unterwegs";
-      document.getElementById("locVal").innerText = city;
-
-      const weatherRes = await fetch(`https://open-meteo.com{lat}&longitude=${lon}&current_weather=true`);
-      const weather = await weatherRes.json();
-      if (weather.current_weather) {
-        document.getElementById("tempVal").innerText = Math.round(weather.current_weather.temperature);
-      }
-    } catch (e) {}
-  }
-
   // Karte & Höhenprofil zeichnen
   function drawCharts(currentIndex) {
     if (!routePoints.length) return;
     
+    // Mini-Route zeichnen
     const mCtx = document.getElementById("mapCanvas").getContext("2d");
     mCtx.clearRect(0, 0, 170, 170);
     const lats = routePoints.map(p => p.lat), lons = routePoints.map(p => p.lon);
@@ -129,11 +106,13 @@
     const toY = lat => 155 - (lat - minLat) * scale;
 
     mCtx.lineWidth = 6; mCtx.lineCap = "round";
+    // Graue Gesamtstrecke
     mCtx.strokeStyle = "rgba(255,255,255,0.25)";
     mCtx.beginPath();
     routePoints.forEach((p, i) => i === 0 ? mCtx.moveTo(toX(p.lon), toY(p.lat)) : mCtx.lineTo(toX(p.lon), toY(p.lat)));
     mCtx.stroke();
 
+    // Orange geschaffte Strecke
     mCtx.strokeStyle = "#f6ad55";
     mCtx.beginPath();
     for (let i = 0; i <= currentIndex; i++) {
@@ -142,6 +121,7 @@
     }
     mCtx.stroke();
 
+    // Höhenprofil zeichnen
     const eCtx = document.getElementById("eleCanvas").getContext("2d");
     eCtx.clearRect(0, 0, 400, 90);
     const eles = routePoints.map(p => p.ele);
@@ -157,6 +137,7 @@
     });
     eCtx.lineTo(400, 90); eCtx.fill();
 
+    // Oranges Höhenprofil bis aktueller Punkt
     const progX = (routePoints[currentIndex].dist / totalDistance) * 400;
     eCtx.save();
     eCtx.beginPath(); eCtx.rect(0, 0, progX, 90); eCtx.clip();
@@ -171,53 +152,37 @@
     eCtx.restore();
   }
 
-  // Echtzeit-Verbindung zu Realtime IRL aufbauen
-  RealtimeIRL.forPullKey(RTIRL_PULL_KEY).addLocationListener((location) => {
-    const { latitude, longitude, altitude, speed } = location;
-    const now = Date.now();
-
-    // Höhe anzeigen
-    if (altitude !== undefined && altitude !== null) {
-      document.getElementById("eleVal").innerText = Math.round(altitude);
-    }
-
-    // Distanz & Geschwindigkeit berechnen
-    if (lastPos) {
-      const distKm = getDist(lastPos.lat, lastPos.lon, latitude, longitude);
-      const timeHours = (now - lastPos.time) / 3600000;
+  // Realtime IRL Daten abrufen
+  async function updateRTIRL() {
+    try {
+      const res = await fetch(`https://rtirl.com{RTIRL_PULL_KEY}`);
+      const data = await res.json();
       
-      // GPS-Zittern im Stand herausfiltern (nur Bewegungen > 3 Meter zählen)
-      if (distKm > 0.003) {
-        sessionDistance += distKm;
-        document.getElementById("todayDist").innerText = sessionDistance.toFixed(1).replace('.', ',');
+      if (data.speed !== undefined) document.getElementById("speedVal").innerText = (data.speed * 3.6).toFixed(1).replace('.', ',');
+      if (data.distance !== undefined) document.getElementById("todayDist").innerText = (data.distance / 1000).toFixed(1).replace('.', ',');
+      if (data.altitude !== undefined) document.getElementById("eleVal").innerText = Math.round(data.altitude);
+      if (data.location?.city) document.getElementById("locVal").innerText = data.location.city;
+      if (data.weather?.temperature !== undefined) document.getElementById("tempVal").innerText = Math.round(data.weather.temperature);
+
+      // Nächsten Punkt auf der GPX-Route finden
+      if (data.location && routePoints.length > 0) {
+        let closestIdx = 0, minD = Infinity;
+        routePoints.forEach((p, idx) => {
+          const d = getDist(data.location.latitude, data.location.longitude, p.lat, p.lon);
+          if (d < minD) { minD = d; closestIdx = idx; }
+        });
+
+        const done = routePoints[closestIdx].dist;
+        const pct = Math.min(100, (done / totalDistance) * 100);
+        document.getElementById("doneKm").innerText = done.toFixed(1).replace('.', ',');
+        document.getElementById("progressBar").style.width = pct + "%";
+        drawCharts(closestIdx);
       }
-
-      // Geschwindigkeit: Entweder direkt vom GPS oder aus Distanz/Zeit berechnet
-      let kmh = (speed !== undefined && speed !== null) ? (speed * 3.6) : (timeHours > 0 ? distKm / timeHours : 0);
-      if (kmh < 1.5) kmh = 0; // Stand-Rauschen auf 0 setzen
-      document.getElementById("speedVal").innerText = kmh.toFixed(1).replace('.', ',');
-    }
-
-    lastPos = { lat: latitude, lon: longitude, time: now };
-    updateLocationAndWeather(latitude, longitude);
-
-    // Fortschritt auf der GPX-Route berechnen
-    if (routePoints.length > 0) {
-      let closestIdx = 0, minD = Infinity;
-      routePoints.forEach((p, idx) => {
-        const d = getDist(latitude, longitude, p.lat, p.lon);
-        if (d < minD) { minD = d; closestIdx = idx; }
-      });
-
-      const done = routePoints[closestIdx].dist;
-      const pct = Math.min(100, (done / totalDistance) * 100);
-      document.getElementById("doneKm").innerText = done.toFixed(1).replace('.', ',');
-      document.getElementById("progressBar").style.width = pct + "%";
-      drawCharts(closestIdx);
-    }
-  });
+    } catch (e) {}
+  }
 
   loadGPX();
+  setInterval(updateRTIRL, 3000);
 </script>
 </body>
 </html>
