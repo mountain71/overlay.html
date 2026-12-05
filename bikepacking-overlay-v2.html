@@ -1,0 +1,1295 @@
+
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Bikepacking Overlay V2</title>
+
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    padding: 12px;
+    font-family: "Segoe UI", sans-serif;
+    color: white;
+    background: transparent;
+  }
+
+  .card {
+    width: 414px;
+    padding: 16px;
+    border-radius: 20px;
+    background: rgba(28, 22, 32, 0.92);
+    border: 1px solid rgba(255, 165, 0, 0.3);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    color: #f6ad55;
+    font-weight: bold;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+
+  .status {
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    color: #f6ad55;
+  }
+
+  .status.live { color: #68d391; }
+  .status.offline { color: #fc8181; }
+  .status.demo { color: #63b3ed; }
+
+  .speed {
+    font-size: 42px;
+    font-weight: 800;
+    margin: 4px 0 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .speed .unit {
+    font-size: 18px;
+    font-weight: 600;
+    color: #cbd5e0;
+  }
+
+  .pills {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
+  .pill {
+    background: rgba(255,255,255,0.08);
+    padding: 6px 10px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .pill small {
+    color: #a0aec0;
+    font-weight: normal;
+  }
+
+  .location {
+    font-size: 13px;
+    color: #e2e8f0;
+    margin-bottom: 16px;
+  }
+
+  .route-box {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  #mapCanvas {
+    width: 90px;
+    height: 90px;
+    flex-shrink: 0;
+  }
+
+  .progress-area {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    color: #a0aec0;
+    font-size: 10px;
+    margin-bottom: 6px;
+  }
+
+  .bar-bg {
+    width: 100%;
+    height: 8px;
+    background: rgba(255,255,255,0.15);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #f6ad55, #ed64a6);
+    transition: width 0.5s;
+  }
+
+  .dist-text {
+    font-size: 14px;
+    font-weight: bold;
+    margin: 6px 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #eleCanvas {
+    display: block;
+    width: 100%;
+    height: 45px;
+  }
+
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 12px;
+    font-size: 11px;
+    color: #a0aec0;
+  }
+
+  .message {
+    margin-top: 8px;
+    font-size: 11px;
+    color: #f6ad55;
+  }
+
+  .message:empty {
+    display: none;
+  }
+
+  .demo-controls {
+    display: none;
+    width: 414px;
+    margin-top: 12px;
+    padding: 14px;
+    background: #24202a;
+    border-radius: 12px;
+    font-size: 13px;
+  }
+
+  .demo-controls input {
+    width: 100%;
+    margin: 8px 0;
+    accent-color: #f6ad55;
+  }
+
+  button {
+    background: #3d3545;
+    color: white;
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+
+  .attribution {
+    color: #a0aec0;
+    font-size: 9px;
+    margin-top: 8px;
+  }
+</style>
+</head>
+
+<body>
+
+<div class="card">
+
+  <div class="header">
+    <span id="tourTitle">LIVE RIDEOUT</span>
+    <span class="status" id="status">● VERBINDE</span>
+  </div>
+
+  <div class="speed">
+    <span id="speedVal">—</span>
+    <span class="unit">km/h</span>
+  </div>
+
+  <div class="pills">
+    <div class="pill">
+      📏 <span id="todayDist">0,0</span> km
+      <small>HEUTE</small>
+    </div>
+
+    <div class="pill">
+      ⛰️ <span id="eleVal">—</span> m
+      <small>HÖHE</small>
+    </div>
+  </div>
+
+  <div class="location">
+    📍 <span id="locVal">Warte auf GPS...</span>
+    · 🌡️ <span id="tempVal">—</span> °C
+  </div>
+
+  <div class="route-box">
+
+    <canvas id="mapCanvas"
+      width="180" height="180"></canvas>
+
+    <div class="progress-area">
+
+      <div class="progress-label">
+        <span>TOURFORTSCHRITT</span>
+        <span id="percentVal">0 %</span>
+      </div>
+
+      <div class="bar-bg">
+        <div class="bar-fill" id="progressBar"></div>
+      </div>
+
+      <div class="dist-text">
+        <span id="doneKm">0,0</span> /
+        <span id="totalKm">—</span> km
+      </div>
+
+      <canvas id="eleCanvas"
+        width="520" height="90"></canvas>
+
+    </div>
+  </div>
+
+  <div class="footer">
+    <span id="routeStatus">GPX wird geladen...</span>
+    <span id="remainingKm">— km übrig</span>
+  </div>
+
+  <div class="message" id="message"></div>
+
+  <div class="attribution" id="attribution"></div>
+
+</div>
+
+<div class="demo-controls" id="demoControls">
+
+  <strong>GPS-Simulationsmodus</strong>
+
+  <p>Tourfortschritt</p>
+
+  <input type="range" id="demoProgress"
+    min="0" max="1000" value="0">
+
+  <p>
+    Geschwindigkeit:
+    <span id="demoSpeedLabel">24</span> km/h
+  </p>
+
+  <input type="range" id="demoSpeed"
+    min="0" max="60" value="24">
+
+  <button id="playButton">▶ Fahrt starten</button>
+  <button id="resetButton">Reset</button>
+
+</div>
+
+<script>
+"use strict";
+
+// ==========================================
+// KONFIGURATION
+// ==========================================
+
+const params = new URLSearchParams(location.search);
+const privateParams = new URLSearchParams(
+  location.hash.slice(1)
+);
+
+const CONFIG = {
+  pullKey: privateParams.get("key") || "",
+  weatherKey: privateParams.get("weatherKey") || "",
+
+  gpx: params.get("gpx") ||
+    "./30112026.gpx",
+
+  title: params.get("title") || "LIVE RIDEOUT",
+
+  demo: params.get("demo") === "1",
+
+  offlineTimeout: 20000,
+  maxRouteDeviation: 0.15,
+  minMovement: 0.005,
+  maxSpeed: 100,
+
+  weatherInterval: 600000,
+  cityInterval: 120000,
+
+  timezone: "Europe/Berlin"
+};
+
+const $ = id => document.getElementById(id);
+
+const format = (n, digits = 1) =>
+  Number.isFinite(n)
+    ? n.toFixed(digits).replace(".", ",")
+    : "—";
+
+function setText(id, value) {
+  $(id).textContent = value;
+}
+
+function setStatus(text, type = "") {
+  setText("status", "● " + text);
+  $("status").className = "status " + type;
+}
+
+function reportError(message, error) {
+  console.warn(message, error || "");
+  setText("message", message);
+}
+
+setText("tourTitle", CONFIG.title);
+
+// ==========================================
+// ANWENDUNGSSTATUS
+// ==========================================
+
+let routePoints = [];
+let totalDistance = 0;
+let routeProgress = 0;
+let routeLoaded = false;
+let lastRouteIndex = -1;
+let lastPosition = null;
+let latestPosition = null;
+let lastGPS = 0;
+let lastSpeedUpdate = 0;
+let lastWeatherUpdate = 0;
+let lastCityUpdate = 0;
+let weatherBusy = false;
+let cityBusy = false;
+
+let todayDistance = 0;
+let currentDay = getDay();
+
+let mapGeometry = [];
+let elevationGeometry = [];
+
+const storageKey = "bikepacking-v2:" +
+  (params.get("profile") || "default");
+
+// ==========================================
+// DATUM UND PERSISTENZ
+// ==========================================
+
+function getDay() {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: CONFIG.timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date());
+}
+
+function loadDistance() {
+  if (CONFIG.demo) return;
+
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(storageKey) || "{}"
+    );
+
+    if (
+      saved.day === currentDay &&
+      Number.isFinite(saved.distance) &&
+      saved.distance >= 0
+    ) {
+      todayDistance = saved.distance;
+    }
+  } catch (error) {
+    console.warn("Distanzspeicher:", error);
+  }
+
+  setText("todayDist", format(todayDistance));
+}
+
+function saveDistance() {
+  if (CONFIG.demo) return;
+
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({
+      day: currentDay,
+      distance: todayDistance
+    }));
+  } catch (error) {
+    console.warn("Speichern fehlgeschlagen:", error);
+  }
+}
+
+function checkDay() {
+  const day = getDay();
+
+  if (day !== currentDay) {
+    currentDay = day;
+    todayDistance = 0;
+    lastPosition = null;
+
+    setText("todayDist", "0,0");
+    saveDistance();
+  }
+}
+
+// ==========================================
+// GPS-DISTANZ
+// ==========================================
+
+function getDist(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * rad) *
+    Math.cos(lat2 * rad) *
+    Math.sin(dLon / 2) ** 2;
+
+  return 6371 * 2 *
+    Math.asin(Math.sqrt(Math.min(1, Math.max(0, a))));
+}
+
+function validPosition(lat, lon) {
+  return Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    Math.abs(lat) <= 90 &&
+    Math.abs(lon) <= 180;
+}
+
+// ==========================================
+// GPX LADEN
+// ==========================================
+
+async function loadGPX() {
+  try {
+    const res = await fetch(CONFIG.gpx);
+
+    if (!res.ok) {
+      throw new Error("HTTP " + res.status);
+    }
+
+    const xml = new DOMParser().parseFromString(
+      await res.text(),
+      "application/xml"
+    );
+
+    if (xml.querySelector("parsererror")) {
+      throw new Error("Ungültiges GPX/XML");
+    }
+
+    const points = xml.getElementsByTagNameNS("*", "trkpt");
+
+    if (points.length < 2) {
+      throw new Error("Keine gültigen GPX-Trackpunkte");
+    }
+
+    routePoints = [];
+    totalDistance = 0;
+
+    let previous = null;
+
+    for (const node of points) {
+      const lat = parseFloat(node.getAttribute("lat"));
+      const lon = parseFloat(node.getAttribute("lon"));
+
+      const eleNode =
+        node.getElementsByTagNameNS("*", "ele")[0];
+
+      const ele = eleNode
+        ? parseFloat(eleNode.textContent)
+        : NaN;
+
+      if (!validPosition(lat, lon)) continue;
+
+      const segment = node.parentNode;
+      const newSegment =
+        !previous || previous.segment !== segment;
+
+      if (previous && !newSegment) {
+        totalDistance += getDist(
+          previous.lat, previous.lon, lat, lon
+        );
+      }
+
+      const point = {
+        lat,
+        lon,
+        ele,
+        dist: totalDistance,
+        segment,
+        newSegment
+      };
+
+      routePoints.push(point);
+      previous = point;
+    }
+
+    if (routePoints.length < 2 || totalDistance <= 0) {
+      throw new Error("Route enthält keine gültige Distanz");
+    }
+
+    routeLoaded = true;
+
+    setText("totalKm", format(totalDistance));
+    setText("routeStatus", "GPX geladen");
+
+    prepareCharts();
+    updateProgress(0);
+
+    if (latestPosition && !CONFIG.demo) {
+      matchRoute(latestPosition.lat, latestPosition.lon);
+    }
+
+    return true;
+
+  } catch (error) {
+    routeLoaded = false;
+    setText("routeStatus", "GPX nicht verfügbar");
+
+    reportError("GPX konnte nicht geladen werden.", error);
+
+    return false;
+  }
+}
+
+// ==========================================
+// GRAFIKEN VORBERECHNEN
+// ==========================================
+
+function prepareCharts() {
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minEle = Infinity;
+  let maxEle = -Infinity;
+
+  for (const p of routePoints) {
+    minLat = Math.min(minLat, p.lat);
+    maxLat = Math.max(maxLat, p.lat);
+    minLon = Math.min(minLon, p.lon);
+    maxLon = Math.max(maxLon, p.lon);
+
+    if (Number.isFinite(p.ele)) {
+      minEle = Math.min(minEle, p.ele);
+      maxEle = Math.max(maxEle, p.ele);
+    }
+  }
+
+  const correction = Math.max(0.0001, Math.cos(
+    (minLat + maxLat) / 2 * Math.PI / 180
+  ));
+
+  const width = (maxLon - minLon) * correction;
+  const height = maxLat - minLat;
+
+  const scale = 150 / Math.max(width, height, 0.00001);
+
+  const offsetX = (180 - width * scale) / 2;
+  const offsetY = (180 - height * scale) / 2;
+
+  mapGeometry = routePoints.map(p => ({
+    x: offsetX + (p.lon - minLon) * correction * scale,
+    y: 180 - offsetY - (p.lat - minLat) * scale,
+    dist: p.dist,
+    newSegment: p.newSegment
+  }));
+
+  elevationGeometry = [];
+
+  if (!Number.isFinite(minEle)) return;
+
+  const eleRange = Math.max(10, maxEle - minEle);
+
+  // Höhenprofil auf Bildschirmauflösung reduzieren.
+  const bins = new Map();
+
+  for (const p of routePoints) {
+    if (!Number.isFinite(p.ele)) continue;
+
+    const x = Math.round(p.dist / totalDistance * 520);
+    const y = 80 - (p.ele - minEle) / eleRange * 68;
+
+    if (!bins.has(x) || y < bins.get(x)) {
+      bins.set(x, y);
+    }
+  }
+
+  elevationGeometry = [...bins.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([x, y]) => ({ x, y }));
+}
+
+// ==========================================
+// MINIKARTE UND HÖHENPROFIL
+// ==========================================
+
+function drawCharts(distance) {
+  if (!routeLoaded) return;
+
+  const m = $("mapCanvas").getContext("2d");
+
+  m.clearRect(0, 0, 180, 180);
+  m.lineCap = "round";
+  m.lineJoin = "round";
+  m.lineWidth = 5;
+
+  m.strokeStyle = "rgba(255,255,255,0.22)";
+  m.beginPath();
+
+  mapGeometry.forEach((p, i) => {
+    if (i === 0 || p.newSegment) {
+      m.moveTo(p.x, p.y);
+    } else {
+      m.lineTo(p.x, p.y);
+    }
+  });
+
+  m.stroke();
+
+  m.strokeStyle = "#f6ad55";
+  m.beginPath();
+
+  let marker = mapGeometry[0];
+
+  for (let i = 0; i < mapGeometry.length; i++) {
+    const p = mapGeometry[i];
+
+    if (p.dist > distance) {
+      if (i > 0 && !p.newSegment) {
+        const a = mapGeometry[i - 1];
+        const t = (distance - a.dist) /
+          Math.max(0.000001, p.dist - a.dist);
+
+        marker = {
+          x: a.x + (p.x - a.x) * t,
+          y: a.y + (p.y - a.y) * t
+        };
+
+        m.lineTo(marker.x, marker.y);
+      }
+
+      break;
+    }
+
+    if (i === 0 || p.newSegment) {
+      m.moveTo(p.x, p.y);
+    } else {
+      m.lineTo(p.x, p.y);
+    }
+
+    marker = p;
+  }
+
+  m.stroke();
+
+  // Aktueller Punkt auf der geplanten Route.
+  m.fillStyle = "#f6ad55";
+  m.strokeStyle = "white";
+  m.lineWidth = 2;
+
+  m.beginPath();
+  m.arc(marker.x, marker.y, 6, 0, Math.PI * 2);
+  m.fill();
+  m.stroke();
+
+  const e = $("eleCanvas").getContext("2d");
+
+  e.clearRect(0, 0, 520, 90);
+
+  if (!elevationGeometry.length) return;
+
+  function elevationPath() {
+    e.beginPath();
+    e.moveTo(elevationGeometry[0].x, 90);
+
+    for (const p of elevationGeometry) {
+      e.lineTo(p.x, p.y);
+    }
+
+    e.lineTo(
+      elevationGeometry[elevationGeometry.length - 1].x,
+      90
+    );
+
+    e.closePath();
+  }
+
+  e.fillStyle = "rgba(255,255,255,0.15)";
+  elevationPath();
+  e.fill();
+
+  const progressX = distance / totalDistance * 520;
+
+  e.save();
+  e.beginPath();
+  e.rect(0, 0, progressX, 90);
+  e.clip();
+
+  e.fillStyle = "rgba(246,173,85,0.6)";
+  elevationPath();
+  e.fill();
+  e.restore();
+
+  e.strokeStyle = "#f6ad55";
+  e.lineWidth = 2;
+
+  e.beginPath();
+  e.moveTo(progressX, 0);
+  e.lineTo(progressX, 90);
+  e.stroke();
+}
+
+function updateProgress(distance) {
+  if (!routeLoaded) return;
+
+  routeProgress = Math.max(
+    0, Math.min(totalDistance, distance)
+  );
+
+  const percent = routeProgress / totalDistance * 100;
+
+  $("progressBar").style.width = percent + "%";
+
+  setText("percentVal", Math.floor(percent) + " %");
+  setText("doneKm", format(routeProgress));
+
+  setText(
+    "remainingKm",
+    format(totalDistance - routeProgress) + " km übrig"
+  );
+
+  drawCharts(routeProgress);
+}
+
+// ==========================================
+// GPS AUF ROUTE PROJIZIEREN
+// ==========================================
+
+function matchRoute(lat, lon) {
+  if (!routeLoaded) return;
+
+  let best = null;
+
+  const rad = Math.PI / 180;
+  const lonScale = Math.cos(lat * rad) * 111.32;
+  const latScale = 111.32;
+
+  for (let i = 1; i < routePoints.length; i++) {
+    const a = routePoints[i - 1];
+    const b = routePoints[i];
+
+    if (b.newSegment) continue;
+
+    const ax = (a.lon - lon) * lonScale;
+    const ay = (a.lat - lat) * latScale;
+    const bx = (b.lon - lon) * lonScale;
+    const by = (b.lat - lat) * latScale;
+
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSquared = dx * dx + dy * dy;
+
+    const t = lengthSquared > 0
+      ? Math.max(0, Math.min(1,
+          -(ax * dx + ay * dy) / lengthSquared))
+      : 0;
+
+    const x = ax + dx * t;
+    const y = ay + dy * t;
+
+    const deviation = Math.hypot(x, y);
+    const distance = a.dist + (b.dist - a.dist) * t;
+
+    // Bevorzuge nahegelegene Abschnitte der bisherigen
+    // Route, um Sprünge an Kreuzungen zu reduzieren.
+    let penalty = 0;
+
+    if (lastRouteIndex >= 0) {
+      const jump = Math.abs(distance - routeProgress);
+
+      if (jump > 0.5) {
+        penalty = Math.min(0.25, (jump - 0.5) * 0.02);
+      }
+    }
+
+    const score = deviation + penalty;
+
+    if (!best || score < best.score) {
+      best = { index: i, distance, deviation, score };
+    }
+  }
+
+  if (!best || best.deviation > CONFIG.maxRouteDeviation) {
+    setText("routeStatus", "Abseits der Route");
+    return;
+  }
+
+  lastRouteIndex = best.index;
+
+  setText("routeStatus", "Auf der Route");
+  updateProgress(best.distance);
+}
+
+// ==========================================
+// WETTER UND ORTSNAMEN
+// ==========================================
+
+async function fetchJSON(url) {
+  const controller = new AbortController();
+
+  const timeout = setTimeout(
+    () => controller.abort(), 10000
+  );
+
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      referrerPolicy: "no-referrer"
+    });
+
+    if (!res.ok) {
+      throw new Error("HTTP " + res.status);
+    }
+
+    return await res.json();
+
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function updateWeather(lat, lon) {
+  if (!CONFIG.weatherKey || CONFIG.demo) return;
+  if (weatherBusy) return;
+
+  const now = Date.now();
+
+  if (now - lastWeatherUpdate < CONFIG.weatherInterval) {
+    return;
+  }
+
+  lastWeatherUpdate = now;
+  weatherBusy = true;
+
+  try {
+    const query = new URLSearchParams({
+      lat: lat.toFixed(3),
+      lon: lon.toFixed(3),
+      units: "metric",
+      lang: "de",
+      appid: CONFIG.weatherKey
+    });
+
+    const data = await fetchJSON(
+      "https://api.openweathermap.org/data/2.5/weather?" +
+      query
+    );
+
+    if (Number.isFinite(data.main?.temp)) {
+      setText("tempVal", Math.round(data.main.temp));
+    }
+
+  } catch {
+    setText("tempVal", "—");
+    console.warn("Wetterdaten nicht verfügbar.");
+
+  } finally {
+    weatherBusy = false;
+  }
+}
+
+async function updateCity(lat, lon) {
+  if (!CONFIG.weatherKey || CONFIG.demo) return;
+  if (cityBusy) return;
+
+  const now = Date.now();
+
+  if (now - lastCityUpdate < CONFIG.cityInterval) {
+    return;
+  }
+
+  lastCityUpdate = now;
+  cityBusy = true;
+
+  try {
+    const query = new URLSearchParams({
+      lat: lat.toFixed(3),
+      lon: lon.toFixed(3),
+      limit: "1",
+      appid: CONFIG.weatherKey
+    });
+
+    const data = await fetchJSON(
+      "https://api.openweathermap.org/geo/1.0/reverse?" +
+      query
+    );
+
+    const city = data[0];
+
+    setText(
+      "locVal",
+      city?.local_names?.de ||
+      city?.name ||
+      "Unterwegs"
+    );
+
+  } catch {
+    console.warn("Ortsname nicht verfügbar.");
+
+  } finally {
+    cityBusy = false;
+  }
+}
+
+// ==========================================
+// GPS-LIVE-DATEN VERARBEITEN
+// ==========================================
+
+function handleSpeed(speed) {
+  if (!Number.isFinite(speed) || speed < 0) return;
+
+  lastSpeedUpdate = Date.now();
+
+  let kmh = speed * 3.6;
+
+  if (kmh < 1.5) kmh = 0;
+
+  if (kmh <= CONFIG.maxSpeed) {
+    setText("speedVal", format(kmh));
+  }
+}
+
+function handleAltitude(altitude) {
+  const meters = typeof altitude === "number"
+    ? altitude
+    : altitude?.EGM96;
+
+  if (Number.isFinite(meters)) {
+    setText("eleVal", Math.round(meters));
+  }
+}
+
+function handleLocation(position) {
+  if (!position) return;
+
+  const lat = position.latitude;
+  const lon = position.longitude;
+
+  if (!validPosition(lat, lon)) return;
+
+  if (
+    Number.isFinite(position.accuracy) &&
+    position.accuracy > 100
+  ) {
+    return;
+  }
+
+  checkDay();
+
+  const now = Date.now();
+  lastGPS = now;
+
+  latestPosition = { lat, lon };
+
+  setStatus("GPS LIVE", "live");
+
+  if (!CONFIG.weatherKey) {
+    setText("locVal", "Unterwegs");
+  }
+
+  if (lastPosition) {
+    const elapsed = (now - lastPosition.time) / 1000;
+
+    const dist = getDist(
+      lastPosition.lat,
+      lastPosition.lon,
+      lat,
+      lon
+    );
+
+    const calculatedSpeed =
+      elapsed > 0 ? dist / elapsed * 3600 : 0;
+
+    const plausible =
+      elapsed > 0 &&
+      elapsed <= 30 &&
+      calculatedSpeed <= CONFIG.maxSpeed;
+
+    if (!plausible) {
+      // Nach Funklöchern und GPS-Sprüngen neu ansetzen.
+      lastPosition = { lat, lon, time: now };
+
+    } else if (dist >= CONFIG.minMovement) {
+      todayDistance += dist;
+
+      setText("todayDist", format(todayDistance));
+
+      saveDistance();
+
+      lastPosition = { lat, lon, time: now };
+    }
+
+    // Geschwindigkeit aus GPS-Distanz, falls das
+    // separate Speed-Event vorübergehend fehlt.
+    if (now - lastSpeedUpdate > 10000) {
+      setText(
+        "speedVal",
+        plausible && calculatedSpeed >= 1.5
+          ? format(calculatedSpeed)
+          : "0,0"
+      );
+    }
+
+  } else {
+    lastPosition = { lat, lon, time: now };
+  }
+
+  matchRoute(lat, lon);
+
+  updateCity(lat, lon);
+  updateWeather(lat, lon);
+}
+
+// ==========================================
+// REALTIMEIRL SDK
+// ==========================================
+
+function loadSDK() {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+
+    script.src =
+      "https://cdn.jsdelivr.net/npm/@rtirl/api@latest/lib/index.min.js";
+
+    script.onload = () => {
+      if (window.RealtimeIRL?.forPullKey) {
+        resolve();
+      } else {
+        reject(new Error("RealtimeIRL nicht verfügbar"));
+      }
+    };
+
+    script.onerror = () =>
+      reject(new Error("SDK konnte nicht geladen werden"));
+
+    document.head.appendChild(script);
+  });
+}
+
+async function connectRTIRL() {
+  if (!CONFIG.pullKey) {
+    setStatus("KEY FEHLT", "offline");
+    reportError("Kein RTIRL-Pull-Key angegeben.");
+    return;
+  }
+
+  try {
+    await loadSDK();
+
+    const rtirl = window.RealtimeIRL.forPullKey(
+      CONFIG.pullKey
+    );
+
+    rtirl.addLocationListener(handleLocation);
+    rtirl.addSpeedListener(handleSpeed);
+    rtirl.addAltitudeListener(handleAltitude);
+
+    setText("locVal", "Warte auf GPS...");
+    setStatus("WARTE AUF GPS");
+
+  } catch (error) {
+    setStatus("API FEHLER", "offline");
+
+    reportError(
+      "RealtimeIRL-Verbindung fehlgeschlagen.",
+      error
+    );
+  }
+}
+
+// ==========================================
+// GPS-VERBINDUNG ÜBERWACHEN
+// ==========================================
+
+function monitorGPS() {
+  checkDay();
+
+  if (CONFIG.demo || !lastGPS) return;
+
+  if (Date.now() - lastGPS > CONFIG.offlineTimeout) {
+    setStatus("GPS OFFLINE", "offline");
+
+    setText("speedVal", "—");
+    setText("eleVal", "—");
+    setText("locVal", "GPS-Signal verloren");
+
+    lastPosition = null;
+  }
+}
+
+// ==========================================
+// GPX-SIMULATION
+// ==========================================
+
+let demoDistance = 0;
+let demoPlaying = false;
+let demoTimer = null;
+let lastDemoTick = 0;
+
+function getPointAtDistance(distance) {
+  let low = 0;
+  let high = routePoints.length - 1;
+
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+
+    if (routePoints[mid].dist < distance) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+
+  return routePoints[low];
+}
+
+function renderDemo() {
+  if (!routeLoaded) return;
+
+  const speed = Number($("demoSpeed").value);
+  const p = getPointAtDistance(demoDistance);
+
+  setStatus("SIMULATION", "demo");
+  setText("locVal", "Demo-Position");
+  setText("tempVal", "18");
+
+  setText(
+    "speedVal",
+    format(demoPlaying ? speed : 0)
+  );
+
+  setText("todayDist", format(demoDistance));
+  setText("eleVal", format(p.ele, 0));
+  setText("routeStatus", "GPX-Simulation");
+
+  $("demoProgress").value =
+    demoDistance / totalDistance * 1000;
+
+  updateProgress(demoDistance);
+}
+
+function stopDemo() {
+  demoPlaying = false;
+
+  clearInterval(demoTimer);
+
+  setText("playButton", "▶ Fahrt starten");
+  renderDemo();
+}
+
+function startDemo() {
+  if (!routeLoaded) return;
+
+  $("demoControls").style.display = "block";
+
+  setStatus("SIMULATION", "demo");
+
+  $("demoProgress").addEventListener("input", event => {
+    demoDistance =
+      Number(event.target.value) / 1000 * totalDistance;
+
+    renderDemo();
+  });
+
+  $("demoSpeed").addEventListener("input", event => {
+    setText("demoSpeedLabel", event.target.value);
+    renderDemo();
+  });
+
+  $("playButton").addEventListener("click", () => {
+    if (demoPlaying) {
+      stopDemo();
+      return;
+    }
+
+    if (demoDistance >= totalDistance) {
+      demoDistance = 0;
+    }
+
+    demoPlaying = true;
+    lastDemoTick = Date.now();
+
+    setText("playButton", "⏸ Pause");
+
+    demoTimer = setInterval(() => {
+      const now = Date.now();
+
+      const elapsed = (now - lastDemoTick) / 1000;
+
+      lastDemoTick = now;
+
+      const speed = Number($("demoSpeed").value);
+
+      demoDistance = Math.min(
+        totalDistance,
+        demoDistance + speed / 3600 * elapsed
+      );
+
+      if (demoDistance >= totalDistance) {
+        stopDemo();
+        return;
+      }
+
+      renderDemo();
+
+    }, 500);
+
+    renderDemo();
+  });
+
+  $("resetButton").addEventListener("click", () => {
+    demoDistance = 0;
+    stopDemo();
+  });
+
+  renderDemo();
+}
+
+// ==========================================
+// INITIALISIERUNG
+// ==========================================
+
+async function init() {
+  loadDistance();
+
+  if (CONFIG.weatherKey && !CONFIG.demo) {
+    setText("attribution", "Wetter: OpenWeatherMap");
+  }
+
+  if (CONFIG.demo) {
+    setStatus("DEMO LÄDT", "demo");
+
+    const loaded = await loadGPX();
+
+    if (loaded) {
+      startDemo();
+    } else {
+      setStatus("GPX FEHLER", "offline");
+    }
+
+    return;
+  }
+
+  // Beide Module unabhängig starten.
+  // Ein GPX-Fehler verhindert nicht die GPS-Verbindung.
+  loadGPX();
+  connectRTIRL();
+
+  setInterval(monitorGPS, 1000);
+}
+
+init();
+
+</script>
+</body>
+</html>
